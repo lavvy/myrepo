@@ -175,7 +175,17 @@ $lTotalPoints = (int)$price*(int)$quantity;
 if($lTotalPoints <=(int)$userpoint)
 {
 for ($i = 0; $i < (int)$quantity; $i++) {   
- $pin = substr(str_shuffle("012345678901234567890123456789789012345678901234"), 0, $length);
+ do {
+  $pin = '';
+  for ($j = 0; $j < $length; $j++) {
+   $pin .= (string) random_int(0, 9);
+  }
+  // Do not reuse a PIN that is already in the table
+  $iPinExists = (int) $this->database()->select('COUNT(*)')
+   ->from(Phpfox::getT('lavash_pins'))
+   ->where(array('pin' => $pin))
+   ->execute('getField');
+ } while ($iPinExists > 0);
 $spin = $spin." <br><br> ".$pin ;
 
 
@@ -240,39 +250,62 @@ $this->database()->insert(Phpfox::getT('mail_text'), $aContent);
 public function loadpin($ipin)
 
 	{
+	// The caller's PIN goes into SQL, so make it an integer first.
+	$pi = (int) $ipin;
 
+	if ($pi <= 0)
+	{
+		return false;
+	}
 
-$pi = $ipin;//"702409515418897";
-$op = "pin = ";
-$pinum = $op.$pi;
+	$bTransaction = method_exists($this->database(), 'beginTransaction');
 
-$pinprice =  (int) $this->database()->select('pin_price')
-         ->from(Phpfox::getT('lavash_pins'))
-           ->where("pin = ".$pi. " AND time_loaded = 0")
-         ->execute('getSlaveField');
+	if ($bTransaction)
+	{
+		$this->database()->beginTransaction();
+	}
 
+	// Claim the PIN first. Only one request can change time_loaded from 0,
+	// so a second request changes no row and gets no points.
+	$this->database()->update(Phpfox::getT('lavash_pins'),
+		array('time_loaded' => PHPFOX_TIME,'pin_loader' => (int)Phpfox::getUserId()),
+		array('pin' => $pi, 'time_loaded' => 0));
 
+	$iClaimed = (int) $this->database()->affectedRows();
 
+	if (!$iClaimed)
+	{
+		// The PIN does not exist, or it was already loaded.
+		if ($bTransaction)
+		{
+			$this->database()->rollback();
+		}
 
-$iTotalPoints = (int) $this->database()->select('activity_points')
-				->from(Phpfox::getT('user_activity'))
-				->where('user_id = ' . (int) Phpfox::getUserId())
-				->execute('getSlaveField');
+		return false;
+	}
 
+	$pinprice = (int) $this->database()->select('pin_price')
+		->from(Phpfox::getT('lavash_pins'))
+		->where(array('pin' => $pi))
+		->execute('getField');
 
-$iNewPoints = $pinprice += $iTotalPoints ;
+	$iTotalPoints = (int) $this->database()->select('activity_points')
+		->from(Phpfox::getT('user_activity'))
+		->where(array('user_id' => (int) Phpfox::getUserId()))
+		->execute('getField');
 
-$this->database()->update(Phpfox::getT('user_activity'), array('activity_points' => (int) $iNewPoints), 'user_id = ' . (int)Phpfox::getUserId()); 
+	$iNewPoints = $pinprice + $iTotalPoints;
 
-$this->database()->update(Phpfox::getT('lavash_pins'), array('time_loaded' => PHPFOX_TIME,'pin_loader' => (int)Phpfox::getUserId()), 'pin = ' .$pi); 
+	$this->database()->update(Phpfox::getT('user_activity'), array('activity_points' => (int) $iNewPoints), array('user_id' => (int)Phpfox::getUserId()));
 
-			
+	if ($bTransaction)
+	{
+		$this->database()->commit();
+	}
 
-
-return $iNewPoints ;
+	return $iNewPoints;
 
         }
-
 
 } 
   
