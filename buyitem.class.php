@@ -25,8 +25,11 @@ public function process($cartid)
 		*	EXTENDS ABSTRACT BRIDGE  	
 		*/
 		$oServAbsBrSite = Phpfox::getService('abstractbridge.site');
-		$sLoadBridge = $oServAbsBrSite->runBridge();
-		eval($sLoadBridge);
+		/*
+		*	The bridge used to return PHP source that was run with eval(). That was
+		*	remote code execution, so the services are now loaded directly instead.
+		*/
+		$oServAbsBrActivity = Phpfox::getService('abstractbridge.activity');
 		/*
 		*	CONFIG OBJECT 
 		*/
@@ -36,9 +39,20 @@ public function process($cartid)
 		/*
 		*	OBJECT LOADING  
 		*/
-		$aObjects = array('aObjCartCart'=>'oCartCart','aObjCartCallbacks'=>'oCartCallbacks','aObjCartCallback'=>'oCartCallback');
-		$sLoadObjects = $oCartConfig->runCart($aObjects);
-		eval($sLoadObjects);
+		/*
+		*	TODO(security): the eval() that ran the code from runCart() is removed.
+		*	The cart objects are loaded with the bridge object loader instead.
+		*	Verify these module/class names against AbstractCart on a phpFox
+		*	install, and check if runCart() also registered callbacks that the
+		*	direct load below does not trigger.
+		*/
+		$aObjects = array('sType'=>'service','sModule'=>'abstractcart','sClass'=>'cart');
+		$oCartCart = $oServAbsBrSite->loadObject($aObjects);
+		$aObjects = array('sType'=>'service','sModule'=>'abstractcart','sClass'=>'callbacks');
+		$oCartCallbacks = $oServAbsBrSite->loadObject($aObjects);
+		$aObjects = array('sType'=>'service','sModule'=>'abstractcart','sClass'=>'callback');
+		$oCartCallback = $oServAbsBrSite->loadObject($aObjects);
+		unset($aObjects);
 
 
                 $aCon = $oCartConfig->getConfig();
@@ -67,7 +81,7 @@ $cartid = Phpfox::getService('abstractcart.cart')->insertCart();
 			
 			
 			
-			$aParams['iUserId'] = 1;
+			$aParams['iUserId'] = (int) Phpfox::getUserId();
 			$aParams['sCheckoutOptions'] = 'a:2:{s:16:"aCheckoutOptions";a:0:{}s:9:"iQuantity";s:1:"1";}';
 		        $iCartItemId = Phpfox::getService('abstractcart.cart')->insertCartItem($aParams);
 
@@ -104,7 +118,7 @@ Phpfox::getService('videoplus.buy1')->process($cartid);
 			//echo $iFinalTotalPoints;
 			
 			//Get User 
-			$iUserId = $oServAbsBrUser->getUserId();
+			$iUserId = (int) Phpfox::getUserId();
 			
 			//Get User Points 
 			$aUserPointsParams['iUserId'] = $iUserId;
